@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "kilate/error.h"
+#include "kilate/util.h"
 
 vector_t *
 vector_make (size_t itemSize)
@@ -31,8 +32,8 @@ vector_delete (vector_t *self)
                 error_fatal ("Vector is null");
         if (self == NULL)
                 return;
-        free (self->data);
-        free (self);
+        sfree ((void **)&self->data);
+        sfree ((void **)&self);
 }
 
 const void *

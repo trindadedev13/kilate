@@ -2,3 +2,4 @@ build/
 ncurses.h
 .cache/
 .ruby-lsp/
+compile_commands.json

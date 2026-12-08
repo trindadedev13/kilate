@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "kilate/bool.h"
 #include "kilate/debug.h"
 #include "kilate/environment.h"
 #include "kilate/error.h"
@@ -14,6 +15,7 @@
 #include "kilate/native.h"
 #include "kilate/node.h"
 #include "kilate/string.h"
+#include "kilate/util.h"
 #include "kilate/vector.h"
 
 #define MAIN_FUNCTION_NAME "Main"
@@ -119,8 +121,8 @@ coerce_value (interpreter_t *self, value_t value, node_value_kind_t target,
 typedef bool (*valid_fn_args_callback_t) (interpreter_t *self, param_node_t *,
                                           safe_value_t);
 static bool
-valid_fn_args (interpreter_t *self, node_t *node, node_arg_vector_t *args,
-               valid_fn_args_callback_t callback)
+valid_fn_args (interpreter_t *self, env_t *to_search, node_t *node,
+               node_arg_vector_t *args, valid_fn_args_callback_t callback)
 {
         if (!self)
                 error_fatal ("error[?]: Interpreter is invalid.");
@@ -172,10 +174,17 @@ valid_fn_args (interpreter_t *self, node_t *node, node_arg_vector_t *args,
 
         for (size_t i = 0; i < args->size; ++i)
         {
-                param_node_t *param_node
-                    = (param_node_t *)vector_get (fn->params, i);
+                param_node_t *param_node = (param_node_t *)vector_get (fn->params, i);
                 arg_node_t *arg_node = (arg_node_t *)vector_get (args, i);
-                safe_value_t arg_value = get_safe_value (self, arg_node);
+                printd("i=%zu\n", i);
+                printd("args=%p\n", (void *)args);
+                printd("arg_node=%p\n", (void *)arg_node);
+                printd("param_node=%p\n", (void *)param_node);
+                safe_value_t arg_value = get_safe_value_ex (self, to_search, arg_node);
+
+                printd ("param_node.type => %s\narg_node.type => %s\n",
+                        node_kind_tostr (param_node->type),
+                        node_kind_tostr (arg_node->type));
 
                 // arg.s => argument name
                 // arg.type => argument type
@@ -194,81 +203,40 @@ valid_fn_args (interpreter_t *self, node_t *node, node_arg_vector_t *args,
                             node_value_kind_to_str (param_node->param_n.kind));
                 }
 
-                if (!callback (self, param_node, arg_value))
-                        break;
+                if (callback)
+                        if (!callback (self, param_node, arg_value))
+                                break;
         }
 
         return true;
 }
 
 static bool
-define_args_in_env (interpreter_t *self, param_node_t *param_node,
-                    safe_value_t arg_value)
+define_args_in_current_env (interpreter_t *self, param_node_t *param_node,
+                            safe_value_t arg_value)
 {
-
         vardecl_node_t var = make_node (NODE_VARDECL);
-        var.vardecl_n.name = strdup (param_node->param_n.name);
-        var.vardecl_n.type
-            = strdup (node_value_kind_to_str (param_node->param_n.kind));
+        var.vardecl_n.name = param_node->param_n.name;
+        var.vardecl_n.type = (char *)node_value_kind_to_str (param_node->param_n.kind);
         var.vardecl_n.value = arg_value.value;
-        env_definevar (self->env, var.vardecl_n.name, node_copy (&var));
+
+        node_t *copy = calloc (1, sizeof *copy);
+        if (!copy)
+                return false;
+
+        if (!node_copy (copy, &var))
+        {
+                sfree ((void **)&copy);
+                return false;
+        }
+
+        if (!env_definevar (self->env, copy->vardecl_n.name, copy))
+        {
+                node_delete (copy);
+                sfree ((void **)&copy);
+                return false;
+        }
         return true;
-}
-
-static interpreter_result_t
-_interpreter_run_fn (interpreter_t *self, node_t *func)
-{
-        if (self == NULL)
-        {
-                error_fatal ("error[?]: Interpreter is invalid.");
-        }
-
-        if (func == NULL || func->type != NODE_FUNCTION)
-        {
-                error_fatal (
-                    "error[%s]: Function Node Not is a Valid Function.",
-                    self->filename);
-        }
-
-        printd ("interpreter::interpreter_run_fn+8: %s\n",
-                (func->function_n.native) ? "true" : "false");
-
-        if (!func->function_n.body)
-        {
-                error_fatal ("error[%s]: Function body is not Valid.",
-                             self->filename);
-        }
-
-        env_t *old = self->env;
-        self->env = env_make (NULL);
-
-        // valid_fn_args (self, func, params, define_args_in_env);
-
-        printd ("interpreter::interpreter_run_fn+47: %s\n",
-                func->function_n.name);
-        for (size_t i = 0; i < func->function_n.body->size; i++)
-        {
-                node_t *stmt = (node_t *)vector_get (func->function_n.body, i);
-                if (stmt != NULL)
-                {
-                        interpreter_result_t result
-                            = interpreter_run_node (self, stmt);
-                        if (result.type == IRT_RETURN)
-                        {
-                                env_t *to_destroy = self->env;
-                                self->env = old;
-                                env_destroy (to_destroy);
-                                return result;
-                        }
-                }
-        }
-
-        env_t *to_destroy = self->env;
-        self->env = old;
-        env_destroy (to_destroy);
-
-        // default value
-        return (interpreter_result_t){ .type = IRT_FUNC, .value.type = -1 };
 }
 
 static void
@@ -319,6 +287,110 @@ valid_native_decls (interpreter_t *self, node_vector_t *nodes,
                                            native_functions_nodes_vector);
                 }
         }
+}
+
+static interpreter_result_t
+run_kilate_function (interpreter_t *self, node_t *func,
+                     node_arg_vector_t *args)
+{
+        if (self == NULL)
+        {
+                error_fatal ("error[?]: Interpreter is invalid.");
+        }
+
+        if (func == NULL || func->type != NODE_FUNCTION)
+        {
+                error_fatal (
+                    "error[%s]: Function Node Not is a Valid Function.",
+                    self->filename);
+        }
+
+        printd ("interpreter::interpreter_run_fn+8: %s\n",
+                (func->function_n.native) ? "true" : "false");
+
+        if (!func->function_n.body)
+        {
+                error_fatal ("error[%s]: Function body is not Valid.",
+                             self->filename);
+        }
+
+        env_t *old = self->env;
+        self->env = env_make (NULL);
+
+        /** valid the arguments and define the values in current env */
+        valid_fn_args (self, old, func, args, define_args_in_current_env);
+
+        printd ("interpreter::interpreter_run_fn+47: %s\n",
+                func->function_n.name);
+        for (size_t i = 0; i < func->function_n.body->size; i++)
+        {
+                node_t *stmt = (node_t *)vector_get (func->function_n.body, i);
+                if (stmt != NULL)
+                {
+                        interpreter_result_t result
+                            = interpreter_run_node (self, stmt);
+                        if (result.type == IRT_RETURN)
+                        {
+                                env_t *to_destroy = self->env;
+                                self->env = old;
+                                env_destroy (to_destroy);
+                                return result;
+                        }
+                }
+        }
+
+        env_t *to_destroy = self->env;
+        self->env = old;
+        env_destroy (to_destroy);
+
+        // default value
+        return (interpreter_result_t){ .type = IRT_FUNC, .value.type = -1 };
+}
+
+static interpreter_result_t
+run_native_function (interpreter_t *self, native_function_node_t *func,
+                     node_arg_vector_t *args)
+{
+
+        native_fndata_t *ndata = malloc (sizeof *ndata);
+        ndata->args = args;
+        ndata->inter = self;
+
+        env_t *old = self->env;
+        self->env = env_make (NULL);
+
+        /** valid the arguments and define the values in current env */
+        valid_fn_args (self, old, func, args, define_args_in_current_env);
+
+        native_fn_t n = func->function_n.native_fn;
+
+        return_node_t nreturn = n (ndata);
+        sfree ((void **)&ndata);
+
+        env_t *to_destroy = self->env;
+        self->env = old;
+        env_destroy (to_destroy);
+
+        return (interpreter_result_t){ .type = IRT_RETURN,
+                                       .value = nreturn.return_n };
+}
+
+interpreter_result_t
+interpreter_run_fn (interpreter_t *self, node_t *fn, node_arg_vector_t *args)
+{
+        if (!fn
+            || (fn->type != NODE_FUNCTION && fn->type != NODE_NATIVE_FUNCTION))
+                goto def;
+
+        if (fn->type == NODE_FUNCTION && !fn->function_n.native)
+                return run_kilate_function (self, fn, args);
+
+        if (fn->type == NODE_NATIVE_FUNCTION && fn->function_n.native)
+        {
+                return run_native_function (self, fn, args);
+        }
+def:
+        return (interpreter_result_t){ 0 };
 }
 
 interpreter_t *
@@ -379,7 +451,29 @@ interpreter_delete (interpreter_t *self)
                 return;
         hm_delete (self->functions);
         env_destroy (self->env);
-        free (self);
+        sfree ((void **)&self);
+}
+
+static node_arg_vector_t *
+get_main_args (void)
+{
+        static vector_t *args = NULL;
+        if (!args)
+        {
+                args = vector_make (sizeof (arg_node_t));
+                arg_node_t argc = make_node (NODE_ARG);
+                arg_node_t argv = make_node (NODE_ARG);
+
+                argc.arg_n.type = NODE_VALUE_TYPE_INT;
+                argc.arg_n.i = 0;
+
+                argv.arg_n.type = NODE_VALUE_TYPE_STRING;
+                argv.arg_n.s = "[]";
+
+                vector_push_back (args, &argc);
+                vector_push_back (args, &argv);
+        }
+        return args;
 }
 
 interpreter_result_t
@@ -406,52 +500,8 @@ interpreter_run (interpreter_t *self)
                              self->filename);
         }
 
-        node_arg_vector_t *main_args
-            = vector_make (sizeof (node_arg_vector_t));
-
-        vector_push_back (
-            main_args,
-            &(node_t){
-                .arg_n = (value_t){ .i = 0, .type = NODE_VALUE_TYPE_INT },
-            });
-
-        vector_push_back (
-            main_args,
-            &(node_t){
-                .arg_n = (value_t){ .s = strdup ("[\"Argv should be here\"]"),
-                                    .type = NODE_VALUE_TYPE_STRING },
-            });
-
+        node_arg_vector_t *main_args = get_main_args ();
         return interpreter_run_fn (self, main, main_args);
-}
-
-interpreter_result_t
-interpreter_run_fn (interpreter_t *self, node_t *fn, node_arg_vector_t *args)
-{
-        if (!fn
-            || (fn->type != NODE_FUNCTION && fn->type != NODE_NATIVE_FUNCTION))
-                goto def;
-
-        valid_fn_args (self, fn, args, define_args_in_env);
-
-        if (fn->type == NODE_FUNCTION && !fn->function_n.native)
-        {
-                return _interpreter_run_fn (self, fn);
-        }
-
-        if (fn->type == NODE_NATIVE_FUNCTION && fn->function_n.native)
-        {
-                native_fndata_t *ndata = malloc (sizeof *ndata);
-                ndata->args = args;
-                ndata->inter = self;
-
-                native_fn_t n = fn->function_n.native_fn;
-                return_node_t nreturn = n (ndata);
-                return (interpreter_result_t){ .type = IRT_RETURN,
-                                               .value = nreturn.return_n };
-        }
-def:
-        return (interpreter_result_t){ 0 };
 }
 
 interpreter_result_t
@@ -508,7 +558,10 @@ interpreter_run_node (interpreter_t *self, node_t *n)
         case NODE_VARDECL:
         {
                 vardecl_node_t var = interpret_variable_value (self, n);
-                env_definevar (self->env, n->vardecl_n.name, node_copy (&var));
+
+                node_t *copy = calloc (1, sizeof *copy);
+                node_copy (copy, &var);
+                env_definevar (self->env, n->vardecl_n.name, copy);
                 return (interpreter_result_t){ .type = IRT_FUNC,
                                                .value.type = -1 };
         }

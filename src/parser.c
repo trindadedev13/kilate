@@ -16,10 +16,11 @@
 #include "kilate/node.h"
 #include "kilate/string.h"
 #include "kilate/vector.h"
+#include "kilate/util.h"
 
 struct thiz_t
 {
-        node_t *func;
+        node_t func;
         // soon maybe we can have structs context or whatever
 };
 
@@ -37,58 +38,52 @@ struct parser_t
 static node_vector_t *
 thiz_func_body (struct thiz_t *thiz)
 {
-        if (thiz->func
-            && (thiz->func->type == NODE_FUNCTION
-                || thiz->func->type == NODE_NATIVE_FUNCTION))
-        {
-                return thiz->func->function_n.body;
-        }
+        if (thiz->func.type == NODE_FUNCTION
+            || thiz->func.type == NODE_NATIVE_FUNCTION)
+                return thiz->func.function_n.body;
         return NULL;
 }
 
 static inline void
 thiz_set_func (struct thiz_t *thiz, function_node_t *fn)
 {
-        thiz->func = node_copy (fn);
+        node_delete (&thiz->func);
+        node_copy (&thiz->func, fn);
 }
 
 static inline void
 thiz_release_func (struct thiz_t *thiz)
 {
-        node_delete (thiz->func);
-        thiz->func = NULL;
+        node_delete (&thiz->func);
 }
 
 static bool
-thiz_is_func_arg (struct thiz_t *thiz, const char *name, arg_node_t **dest)
+thiz_is_func_arg (struct thiz_t *thiz,
+                  const char *name,
+                  param_node_t **dest)
 {
-        if (!thiz->func && thiz->func->type != NODE_FUNCTION
-            && thiz->func->type != NODE_NATIVE_FUNCTION)
-        {
-                return false;
-        }
-
-        struct __function_node *fn = &thiz->func->function_n;
-        if (!fn->params || fn->params->size <= 0)
-                return false;
-
-        for (size_t i = 0; i < fn->params->size; ++i)
-        {
-                param_node_t *param
-                    = (param_node_t *)vector_get (fn->params, i);
-                printd ("parser::thiz_is_func_arg::79: param=%p\n", param);
-                printd ("parser::thiz_is_func_arg::80: param->name=%p\n",
-                        param->param_n.name);
-                printd ("parser::thiz_is_func_arg::82: param->kind=%s\n",
-                        node_value_kind_to_str(param->param_n.kind));
-                if (str_equals (param->param_n.name, name))
-                {
-                        *dest = param;
-                        return true;
-                }
-        }
-
+    if (thiz->func.type != NODE_FUNCTION
+        && thiz->func.type != NODE_NATIVE_FUNCTION)
         return false;
+
+    struct __function_node *fn = &thiz->func.function_n;
+
+    if (!fn->params || fn->params->size == 0)
+        return false;
+
+    for (size_t i = 0; i < fn->params->size; ++i)
+    {
+        param_node_t *param =
+            (param_node_t *)vector_get(fn->params, i);
+
+        if (str_equals(param->param_n.name, name))
+        {
+            *dest = param;
+            return true;
+        }
+    }
+
+    return false;
 }
 
 [[noreturn]] static void
@@ -177,10 +172,21 @@ parser_tokentype_to_nodevaluetype (parser_t *p, token_t *tk)
         }
         case TOKEN_TYPE:
         {
-                if (str_equals (tk->text, "Any"))
-                {
+#define cmp(s) (str_equals (tk->text, s))
+                if (cmp ("Int"))
+                        return NODE_VALUE_TYPE_INT;
+                else if (cmp ("UInt"))
+                        return NODE_VALUE_TYPE_UINT;
+                else if (cmp ("String"))
+                        return NODE_VALUE_TYPE_STRING;
+                else if (cmp ("Long"))
+                        return NODE_VALUE_TYPE_LONG;
+                else if (cmp ("Bool"))
+                        return NODE_VALUE_TYPE_BOOL;
+                else if (cmp ("Float"))
+                        return NODE_VALUE_TYPE_FLOAT;
+                else
                         return NODE_VALUE_TYPE_ANY;
-                }
         }
         default:
                 return NODE_VALUE_TYPE_ANY;
@@ -304,7 +310,7 @@ is_value (token_kind_t type)
 }
 
 static void
-parse_kind (parser_t *p, token_t *targ, value_t *varg)
+parse_kind (token_t *targ, value_t *varg)
 {
         switch (targ->type)
         {
@@ -365,10 +371,13 @@ parser_parse_fnparams (parser_t *p)
                 // printd("358: %d, %s\n", vkind, param->text);
                 if (vkind == NODE_VALUE_TYPE_CALL)
                 {
-                        call_node_t callnode
-                            = parser_parse_call_node (p, param);
+                        call_node_t call = parser_parse_call_node (p, param);
+
+                        node_t *copy = calloc (1, sizeof *copy);
+                        node_copy (copy, &call);
+
                         fn_param.arg_n.type = NODE_VALUE_TYPE_CALL;
-                        fn_param.arg_n.n = node_copy (&callnode);
+                        fn_param.arg_n.n = copy;
                 }
                 else if (vkind == NODE_VALUE_TYPE_FUNC_OR_VAR)
                 {
@@ -408,11 +417,14 @@ parser_parse_fnparams (parser_t *p)
                                 "param(%s) = value(%s)\n",
                                 token_kind_to_str (param->type), param->text);
 
-                        arg_node_t *dparam = NULL;
-                        if (thiz_is_func_arg (&p->thiz, param->text, &dparam))
+                        /** function params acts like vars */
+                        /** so we can just say its a var */
+                        param_node_t *dparam = NULL;
+                        if (thiz_is_func_arg(&p->thiz, param->text, &dparam))
                         {
-                                found = true;
-                                fn_param.arg_n = dparam->arg_n;
+                            found = true;
+                            fn_param.arg_n.type = NODE_VALUE_TYPE_VAR;
+                            fn_param.arg_n.s = strdup(dparam->param_n.name);
                         }
 
                         if (!found)
@@ -427,7 +439,7 @@ parser_parse_fnparams (parser_t *p)
                 else
                 {
                         parser_consume (p, param->type);
-                        parse_kind (p, param, &fn_param.arg_n);
+                        parse_kind (param, &fn_param.arg_n);
                 }
                 vector_push_back (params, &fn_param);
 
@@ -491,7 +503,7 @@ parser_parse_import (parser_t *p)
                 char buf[256];
                 char *path = dname (p->filename);
                 snprintf (buf, sizeof buf, "%s/%s", path, path_token->text);
-                free (path);
+                sfree ((void **)&path);
                 if (file_open (&file, buf, FILE_MODE_READ) != 0)
                         parser_error (p, parser_current (p, 0),
                                       "Can't import %s: %s", path_token->text,
@@ -511,20 +523,19 @@ parser_parse_import (parser_t *p)
         parser_t *new_parser = parser_make (path_token->text, lexer->tokens);
         parser_parse_program (new_parser);
 
+        /** merge noded */
         for (size_t i = 0; i < new_parser->nodes->size; i++)
         {
-                node_t *fn = (node_t *)vector_get (new_parser->nodes, i);
-                if (fn->type == NODE_FUNCTION)
-                {
-                        node_t *copy = node_copy (fn);
-                        vector_push_back (p->nodes, copy);
-                }
+                node_t *node = (node_t *)vector_get (new_parser->nodes, i);
+                node_t copy;
+                node_copy (&copy, node);
+                vector_push_back (p->nodes, &copy);
         }
 
         parser_delete (new_parser);
         lexer_delete (lexer);
         file_close (&file);
-        free (src);
+        sfree ((void **)&src);
 
         return (node_t){ .type = NODE_INVALID };
 }
@@ -718,10 +729,10 @@ parse_fndecl_params (parser_t *p)
                 const char *type = parser_consume (p, TOKEN_TYPE)->text;
 
                 vector_push_back (
-                    params,
-                    &(node_t){ .type = NODE_PARAM,
-                               .param_n.name = strdup (name),
-                               .param_n.kind = str_to_node_value_kind (type) });
+                    params, &(node_t){ .type = NODE_PARAM,
+                                       .param_n.name = strdup (name),
+                                       .param_n.kind
+                                       = str_to_node_value_kind (type) });
 
                 tk = parser_current (p, 0);
                 if (tk->type == TOKEN_COMMA)
@@ -837,7 +848,9 @@ parser_parse_variable (parser_t *p, token_t *tk)
                     || next->type == TOKEN_LPAREN)
                 {
                         node_t call_node = parser_parse_call_node (p, valueTk);
-                        varnode.vardecl_n.value.n = node_copy (&call_node);
+                        node_t *copy = calloc (1, sizeof *copy);
+                        node_copy (copy, &call_node);
+                        varnode.vardecl_n.value.n = copy;
                         varnode.vardecl_n.value.type = NODE_VALUE_TYPE_CALL;
                 }
                 else
@@ -968,7 +981,10 @@ parser_parse_statement (parser_t *p)
                         {
                                 node_t call
                                     = parser_parse_call_node (p, id_token);
-                                rn.return_n.n = node_copy (&call);
+
+                                node_t *copy = calloc (1, sizeof *copy);
+                                node_copy (copy, &call);
+                                rn.return_n.n = copy;
                                 rn.return_n.type = NODE_VALUE_TYPE_CALL;
                         }
                         else
@@ -1021,12 +1037,13 @@ parser_parse_statement (parser_t *p)
 parser_t *
 parser_make (const char *filename, token_vector_t *tokens)
 {
-        parser_t *p = malloc (sizeof (*p));
+        parser_t *p = malloc (sizeof *p);
         p->tokens = tokens;
         p->nodes = vector_make (sizeof (node_t));
-        p->thiz.func = NULL;
         p->pos = 0;
         p->filename = filename;
+
+        memset (&p->thiz, 0, sizeof p->thiz);
         return p;
 }
 
@@ -1039,7 +1056,7 @@ parser_delete (parser_t *p)
                 node_delete (n);
         }
         vector_delete (p->nodes);
-        free (p);
+        sfree ((void **)&p);
 }
 
 node_vector_t *

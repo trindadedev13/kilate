@@ -66,6 +66,7 @@ typedef struct native_fndata_t native_fndata_t;
 typedef return_node_t (*native_fn_t) (native_fndata_t *);
 
 typedef struct interpreter_t interpreter_t;
+typedef struct env_t env_t;
 
 typedef struct value_t
 {
@@ -160,15 +161,17 @@ make_node (node_kind_t kind)
 }
 
 void node_delete (node_t *);
-
-node_t *node_copy (node_t *);
+int node_copy (node_t *dst, node_t *src);
 
 const char *node_kind_tostr (node_kind_t);
 const char *node_value_kind_to_str (node_value_kind_t);
-const char *value_to_str (value_t);
 node_value_kind_t str_to_node_value_kind (const char *);
 
+const char *value_to_str (value_t);
+int value_copy (value_t *dst, value_t *src);
+
 safe_value_t get_safe_value (interpreter_t *, arg_node_t *);
+safe_value_t get_safe_value_ex (interpreter_t *, env_t *, arg_node_t *);
 
 int32_t safe_to_int (safe_value_t);
 uint32_t safe_to_uint (safe_value_t);

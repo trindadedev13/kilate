@@ -26,11 +26,11 @@ env_t *env_make (env_t *);
 
 void env_destroy (env_t *);
 
-bool env_definevar (env_t *, const char *, void *);
+bool env_definevar (env_t *, const char *, node_t *);
 
 node_t *env_getvar (env_t *, const char *);
 
-bool env_setvar (env_t *, const char *, void *);
+bool env_setvar (env_t *, const char *, node_t *);
 
 #ifdef __cplusplus
 }

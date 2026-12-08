@@ -36,7 +36,6 @@ def print_help_and_close
   puts "Options:"
   puts "#{LGREEN}-i    or --install               #{LMAGENTA}| Compile and install."
   puts "#{LGREEN}-t    or --tests                 #{LMAGENTA}| Compile and run tests."
-  puts "#{LGREEN}-t    or --termux                #{LMAGENTA}| [USE WITH -r] Compile and run it fixing termux restrictions."
   puts "#{LGREEN}-h    or --help                  #{LMAGENTA}| Prints help."
   puts "#{LGREEN}-as   or --asan                  #{LMAGENTA}| Enables Address Sanitizer."
   puts "#{LGREEN}-c    or --clean                 #{LMAGENTA}| Cleanup build before build again."

@@ -6,6 +6,7 @@
 
 #include "kilate/error.h"
 #include "kilate/string.h"
+#include "kilate/util.h"
 
 hashmap_t *
 hm_make (size_t item_size)
@@ -30,13 +31,13 @@ hm_delete (hashmap_t *self)
                 hm_entry_t *item = *(hm_entry_t **)vector_get (self->itens, i);
                 if (item != NULL)
                 {
-                        free (item->key);
-                        free (item->value);
-                        free (item);
+                        sfree ((void **)&item->key);
+                        sfree ((void **)&item->value);
+                        sfree ((void **)&item);
                 }
         }
         vector_delete (self->itens);
-        free (self);
+        sfree ((void **)&self);
 }
 
 unsigned int

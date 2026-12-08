@@ -11,6 +11,7 @@
 #include "kilate/bool.h"
 #include "kilate/debug.h"
 #include "kilate/string.h"
+#include "kilate/util.h"
 
 [[noreturn]] static void
 lexer_error (lexer_t *lexer, char *fmt, ...)
@@ -44,11 +45,11 @@ lexer_delete (lexer_t *lexer)
         for (size_t i = 0; i < lexer->tokens->size; ++i)
         {
                 token_t *tk = *(token_t **)vector_get (lexer->tokens, i);
-                free (tk->text);
-                free (tk);
+                sfree ((void **)&tk->text);
+                sfree ((void **)&tk);
         }
         vector_delete (lexer->tokens);
-        free (lexer);
+        sfree ((void **)&lexer);
 }
 
 token_t *
@@ -330,7 +331,7 @@ lexer_tokenize (lexer_t *lexer)
                         char *str = lexer_read_string (lexer, &closed);
                         if (!closed)
                         {
-                                free (str);
+                                sfree ((void **)&str);
                                 lexer_error (lexer,
                                              "Unclosed string literal.");
                                 break;
@@ -340,7 +341,7 @@ lexer_tokenize (lexer_t *lexer)
                         token_t *token
                             = token_make (TOKEN_STRING, str, tkl, tkc);
                         vector_push_back (lexer->tokens, &token);
-                        free (str);
+                        sfree ((void **)&str);
                         continue;
                 }
 
@@ -374,7 +375,7 @@ lexer_tokenize (lexer_t *lexer)
                             = token_make (TOKEN_HEX, number, tkl, tkc);
 
                         vector_push_back (lexer->tokens, &token);
-                        free (number);
+                        sfree ((void **)&number);
                         continue;
                 }
                 if (isdigit (c))
@@ -432,7 +433,7 @@ lexer_tokenize (lexer_t *lexer)
                         token_t *token
                             = token_make (numType, number, tkl, tkc);
                         vector_push_back (lexer->tokens, &token);
-                        free (number);
+                        sfree ((void **)&number);
                         continue;
                 }
 
@@ -491,7 +492,7 @@ lexer_tokenize (lexer_t *lexer)
                                                              word, tkl, tkc);
                                 vector_push_back (lexer->tokens, &token);
                         }
-                        free (word);
+                        sfree ((void **)&word);
                         continue;
                 }
                 lexer_error (lexer, "Unexpected character %c", c);

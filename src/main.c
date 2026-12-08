@@ -10,6 +10,7 @@
 #include "kilate/parser.h"
 #include "kilate/string.h"
 #include "kilate/vector.h"
+#include "kilate/util.h"
 
 int
 interpret (const char *src, const char *filename)
@@ -147,7 +148,7 @@ run (int argc, char *argv[])
         file_close (&file);
 
         int res = interpret (src, filename);
-        free (src);
+        sfree ((void **)&src);
         return res;
 }
 

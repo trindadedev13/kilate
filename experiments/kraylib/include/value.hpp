@@ -3,6 +3,7 @@
 #include <cassert>
 #include <exception>
 #include <iostream>
+#include <print>
 #include <string>
 #include <type_traits>
 
@@ -34,6 +35,7 @@ struct value_traits<T>
         case NODE_VALUE_TYPE_LONG:
             return static_cast<T>(v->l);
         default:
+            std::println("{}", node_value_kind_to_str(v->type));
             assert(false);
             return {};
         }
@@ -47,6 +49,7 @@ struct value_traits<char *>
 
     static char *get(value_t *v)
     {
+        std::println("kind: {}", node_value_kind_to_str(v->type));
         assert(v->type == kind);
         return v->s;
     }

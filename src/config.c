@@ -3,6 +3,7 @@
 
 #include "kilate/config.h"
 #include "kilate/vector.h"
+#include "kilate/util.h"
 
 vector_t *libs_directories = NULL;
 vector_t *libs_native_directories = NULL;
@@ -20,13 +21,13 @@ config_end ()
         for (size_t i = 0; i < libs_directories->size; ++i)
         {
                 char *lib = *(char **)vector_get (libs_directories, i);
-                free (lib);
+                sfree ((void **)&lib);
         }
 
         for (size_t i = 0; i < libs_native_directories->size; ++i)
         {
                 char *lib = *(char **)vector_get (libs_native_directories, i);
-                free (lib);
+                sfree ((void **)&lib);
         }
 
         vector_delete (libs_directories);

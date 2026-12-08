@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "kilate/error.h"
+#include "kilate/util.h"
 
 // Opens a file
 // After do all uses with file, close it
@@ -87,7 +88,7 @@ file_read_text (file_t *file)
         {
                 error_fatal ("Failed to read file. Errno: %s",
                              strerror (errno));
-                free (buffer);
+                sfree ((void **)&buffer);
                 return NULL;
         }
 
