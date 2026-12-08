@@ -19,7 +19,7 @@ work Main(): Int {
 ### 1. Clone the repository
 
 ```bash
-git clone https://codeberg.org/trindadedev/Kilate
+git clone https://github.com/trindadedev13/Kilate
 cd kilate
 ```
 
